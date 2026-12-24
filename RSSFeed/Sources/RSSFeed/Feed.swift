@@ -53,6 +53,8 @@ public struct FeedItem: Identifiable, Hashable, Sendable {
 public enum FeedError: Error, Hashable, Sendable {
     /// The data is not a feed in the format of this package.
     case wrongFormat
-    /// The XML has an error on this line.
+    /// The XML has an error on this line. Only RSSFeed and AtomFeed throw it.
     case brokenXML(line: Int)
+    /// The JSON has an error on this line. Only JSONFeed throws it.
+    case brokenJSON(line: Int)
 }
