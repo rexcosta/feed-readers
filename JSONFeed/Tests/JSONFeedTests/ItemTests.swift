@@ -110,6 +110,23 @@ import Testing
         ])
     }
 
+    /// To say where a broken value is, Foundation goes through the data from the start. With no limit, a feed full of them takes minutes.
+    @Test(arguments: [
+        "\"title\": \"Two\tcolumns\"", "\"id\": 01", "\"Two\tcolumns\": 1", "\"authors\": [{\"name\": \"Two\tcolumns\"}]",
+        "\"author\": {\"name\": \"Two\tcolumns\"}",
+    ])
+    func moreThanAThousandBrokenValuesRefuseTheFeed(keys: String) throws {
+        let thousand = Array(repeating: "{\(keys)}", count: 1_000).joined(separator: ",\n")
+        #expect(try read(json(items: thousand + #", {"id": "fine"}"#)).items == [FeedItem(id: "fine")])
+        #expect(throws: FeedError.brokenJSON(line: 1_001)) { try read(json(items: thousand + ",\n{\(keys)}")) }
+    }
+
+    /// An archive can have thousands of items with a number as their ID.
+    @Test func valuesOfAnotherTypeAreNotBroken() throws {
+        let items = (1...1_001).map { #"{"id": \#($0), "title": null, "url": 5, "authors": "Bob"}, null"# }
+        #expect(try read(json(items: items.joined(separator: ","))).items.count == 1_001)
+    }
+
     // MARK: Authors
 
     @Test(arguments: [

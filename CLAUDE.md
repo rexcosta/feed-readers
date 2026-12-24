@@ -51,8 +51,9 @@ These run in the top folder. In the folder of a reader, they do the same for tha
 - After an error, `XMLParser` goes on to the last line. The line of the error is right only in `parser(_:parseErrorOccurred:)`.
 - A long text comes in many pieces. `FeedXML` keeps them apart and joins them only when the text is read, because joining each one to the last would copy the text every time.
 - `XMLParser` has no limit for elements in each other. `FeedXML` keeps 100 levels, because writing them as HTML calls itself for each one.
-- `JSONDecoder` goes through the structure first, and reads a text only when it is asked for. So `try?` around one value loses only that value, also when the text has a raw line break, half an emoji or a byte that isn't UTF-8. Apple doesn't promise this. The test `aBrokenTextLosesOnlyItself` notices when it changes.
-- An error in the structure of the JSON is `DecodingError.dataCorrupted`. The number of bytes before it is in the `userInfo` of its `underlyingError`, under `"NSJSONSerializationErrorIndex"`. It doesn't count a byte order mark, and it is missing when the data ends inside a text.
+- `JSONDecoder` goes through the structure first, and reads a text only when it is asked for. So a text with a raw line break, half an emoji or a byte that isn't UTF-8 loses only itself. A key like that loses its whole object. Apple doesn't promise this. The test `aBrokenTextLosesOnlyItself` notices when it changes.
+- For each broken value, `JSONDecoder` goes through the data from the start, to say where it is. 20,000 of them in 0.5 MB took 2.5 seconds, and twice as many take four times as long. So `BrokenValues` counts them, and with more than 1,000 `read` throws `brokenJSON`.
+- An error in the structure of the JSON is `DecodingError.dataCorrupted`. The number of bytes before it is in the `userInfo` of its `underlyingError`, under `"NSJSONSerializationErrorIndex"`. It doesn't count a byte order mark, and it is missing when the data ends too early.
 - The `version` of a JSON Feed can be its last key, so `canRead` goes through all of the JSON.
 - The standard of JSON Feed wants plain text in titles and summaries, but some feeds have entities or HTML there.
 - Nothing in RSS says whether a title is text or HTML. `RSSFeed` removes only the tags that people use in a title, so `Array<Element>` stays.
@@ -72,7 +73,7 @@ These run in the top folder. In the folder of a reader, they do the same for tha
 
 ## Rules
 
-- One odd item never makes a feed unreadable: what can't be read is nil. Only an error in the XML does, such as `&nbsp;` outside CDATA, or one in the structure of the JSON, such as a quote that isn't escaped: `read` then throws `brokenXML` or `brokenJSON`. A script that fails gives no items either, also not those it printed before: half a list looks like a whole one.
+- One odd item never makes a feed unreadable: what can't be read is nil. Only an error in the XML does, such as `&nbsp;` outside CDATA, or one in the structure of the JSON, such as a quote that isn't escaped, or more than 1,000 broken values in it: `read` then throws `brokenXML` or `brokenJSON`. A script that fails gives no items either, also not those it printed before: half a list looks like a whole one.
 - A feed never makes an app load or open anything by itself. External entities stay off, only `http` and `https` links are kept, and `NSAttributedString` never reads the HTML, because it can load things from the network.
 - Dates are read the same way on every Mac: with the Gregorian calendar and GMT, never with the settings of the Mac.
 - Foundation only, no other packages. The one exception is `ScriptFeed`, which starts scripts with swift-subprocess. Its tests also use Network, for the made-up website.

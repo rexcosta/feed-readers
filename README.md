@@ -167,7 +167,7 @@ At most 8 scripts run at the same time. The others wait, and the time of each on
 | `summary` | `description` | `summary` | `summary` | `summary` |
 | `content` | `content:encoded` | `content` | `content_html`, or else `content_text` | `content` |
 
-- **What a feed leaves out is nil.** Mastodon and Bluesky send items without a title, for example, and GitHub's releases have only `updatedAt`. A date that can't be read is nil too, and so is a broken text in a JSON Feed, such as one with a line break that isn't escaped. The rest of the feed is read.
+- **What a feed leaves out is nil.** Mastodon and Bluesky send items without a title, for example, and GitHub's releases have only `updatedAt`. A date that can't be read is nil too, and so is a broken text in a JSON Feed, such as one with a line break that isn't escaped. The rest of the feed is read, unless more than 1,000 values are broken: then `read` throws `brokenJSON`.
 - **`id` is always there**, and no two items of a feed have the same one: when two do, only the first stays. For an item without its own, the reader makes one from the link and the date, and the title takes the place of one that is missing. An item with no ID, link or title is left out.
 - **`title` and `author`** are text on one line. No HTML formatting is left in a title, or in an author from a script. An author from a feed is as the feed has it. Any of them can still have a `<` in it, so escape them before you put them in HTML.
 - **`link` and `website`** are absolute, and always `http` or `https`.

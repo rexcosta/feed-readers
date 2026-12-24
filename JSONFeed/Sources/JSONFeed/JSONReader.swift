@@ -29,7 +29,7 @@ private func json(in data: Data) throws(FeedError) -> FeedJSON {
     // `JSONDecoder` reads a byte order mark only at the very start, and not after blank space.
     let text = data.drop { blank.contains($0) }
     do {
-        let json = try JSONDecoder().decode(FeedJSON.self, from: text)
+        let json = try JSONDecoder().decode(FeedJSON.self, from: text, configuration: BrokenValues())
         if json.version?.contains("jsonfeed.org/version/") == true { return json }
     } catch {
         if isMeantAsJSONFeed(text) {
@@ -46,8 +46,8 @@ private func isMeantAsJSONFeed(_ text: Data) -> Bool {
     return text.first == UInt8(ascii: "{") && addresses.contains { text.firstRange(of: Data($0.utf8)) != nil }
 }
 
-/// How many bytes there are before the error. Nil when the data ends inside a text: Foundation gives no position then. No header of
-/// Foundation names this key, so `brokenJSONSaysTheLine` is there to notice when it changes.
+/// How many bytes there are before the error. Nil when the data ends too early: Foundation gives no position then. No header of Foundation
+/// names this key, so `brokenJSONSaysTheLine` is there to notice when it changes.
 private func position(of error: any Error) -> Int? {
     guard case DecodingError.dataCorrupted(let context) = error else { return nil }
     return (context.underlyingError as NSError?)?.userInfo["NSJSONSerializationErrorIndex"] as? Int
