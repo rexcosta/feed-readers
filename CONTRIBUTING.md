@@ -6,7 +6,7 @@ Xcode 26 or later, for Swift 6.2.
 
 ## Build and test
 
-The repository has three packages, in `RSSFeed`, `AtomFeed` and `ScriptFeed`. The `Package.swift` at the top has them all.
+The repository has four packages, in `RSSFeed`, `AtomFeed`, `JSONFeed` and `ScriptFeed`. The `Package.swift` at the top has them all.
 
 Open it in Xcode, choose the `feed-readers-Package` scheme and press ⌘U to run all the tests.
 

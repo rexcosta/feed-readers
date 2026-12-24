@@ -1,12 +1,13 @@
 # feed-readers
 
-A Swift package that reads news feeds, for a Mac app or a command-line tool. Give it the data of a feed, and it gives you the title, the website and the items of that feed. For a website without a feed, give it a script. It has three products:
+A Swift package that reads news feeds, for a Mac app or a command-line tool. Give it the data of a feed, and it gives you the title, the website and the items of that feed. For a website without a feed, give it a script. It has four products:
 
 - **`RSSFeed`** reads RSS, of any version whose root element is `rss`.
 - **`AtomFeed`** reads Atom.
+- **`JSONFeed`** reads JSON Feed, of any version.
 - **`ScriptFeed`** runs a bash script of yours, which picks the items out of a web page.
 
-Each one stands on its own, so an app imports only the ones it needs. `RSSFeed` and `AtomFeed` have the same API and use nothing but Foundation. They read the feeds that exist, not only the ones that follow the standard. `ScriptFeed` gives items with the same properties, and runs the script with [swift-subprocess](https://github.com/swiftlang/swift-subprocess).
+Each one stands on its own, so an app imports only the ones it needs. `RSSFeed`, `AtomFeed` and `JSONFeed` have the same API and use nothing but Foundation. They read the feeds that exist, not only the ones that follow the standard. `ScriptFeed` gives items with the same properties, and runs the script with [swift-subprocess](https://github.com/swiftlang/swift-subprocess).
 
 ## Requirements
 
@@ -23,6 +24,7 @@ targets: [
     .target(name: "YourTarget", dependencies: [
         .product(name: "RSSFeed", package: "feed-readers"),
         .product(name: "AtomFeed", package: "feed-readers"),
+        .product(name: "JSONFeed", package: "feed-readers"),
         .product(name: "ScriptFeed", package: "feed-readers"),
     ]),
 ]
@@ -48,12 +50,14 @@ for item in feed.items {
 }
 ```
 
-For Atom, import `AtomFeed` and use `AtomReader`. Both readers have two methods:
+For Atom, import `AtomFeed` and use `AtomReader`. For JSON Feed, import `JSONFeed` and use `JSONReader`. All three readers have two methods:
 
-- `canRead(_:)` says whether the data is a feed in its format. It looks at the root element only.
-- `read(_:from:)` gives the `Feed`. The address is where the data came from, and makes relative links absolute. It throws a `FeedError`, as a typed throw: `wrongFormat` when the data isn't a feed in this format, and `brokenXML(line:)` when the XML has an error.
+- `canRead(_:)` says whether the data is a feed in its format. It looks at the root element only, or at the `version` of a JSON Feed.
+- `read(_:from:)` gives the `Feed`. The address is where the data came from, and makes relative links absolute. It throws a `FeedError`, as a typed throw: `wrongFormat` when the data isn't a feed in this format, `brokenXML(line:)` when the XML has an error, and `brokenJSON(line:)` when the JSON has one.
 
-Neither of them downloads anything: your app gets the data, as in the example.
+`brokenJSON` is new in version 2.0. An app that switches over every error has to add it: `case .brokenXML(let line), .brokenJSON(let line):`.
+
+None of them downloads anything: your app gets the data, as in the example.
 
 ## Read a website without a feed
 
@@ -147,29 +151,29 @@ At most 8 scripts run at the same time. The others wait, and the time of each on
 
 ## What you get
 
-| | RSS | Atom | Script |
-| --- | --- | --- | --- |
-| **`Feed`** | | | |
-| `title` | `title` | `title` | — |
-| `website` | `link` | `link`, the one to the web page | the address you give |
-| `items` | each `item` | each `entry` | each line |
-| **`FeedItem`** | | | |
-| `id` | `guid` | `id` | `id` |
-| `title` | `title` | `title` | `title` |
-| `link` | `link`, or else a `guid` that is a permalink | `link`, the one to the web page | `link` |
-| `author` | `dc:creator`, or else `author` | `author` of the entry, or else of its `source` or of the feed | `author` |
-| `publishedAt` | `pubDate`, or else `dc:date` | `published` | `publishedAt` |
-| `updatedAt` | `atom:updated` | `updated` | `updatedAt` |
-| `summary` | `description` | `summary` | `summary` |
-| `content` | `content:encoded` | `content` | `content` |
+| | RSS | Atom | JSON Feed | Script |
+| --- | --- | --- | --- | --- |
+| **`Feed`** | | | | |
+| `title` | `title` | `title` | `title` | — |
+| `website` | `link` | `link`, the one to the web page | `home_page_url` | the address you give |
+| `items` | each `item` | each `entry` | `items` | each line |
+| **`FeedItem`** | | | | |
+| `id` | `guid` | `id` | `id` | `id` |
+| `title` | `title` | `title` | `title` | `title` |
+| `link` | `link`, or else a `guid` that is a permalink | `link`, the one to the web page | `url`, or else `external_url` | `link` |
+| `author` | `dc:creator`, or else `author` | `author` of the entry, or else of its `source` or of the feed | `authors` of the item, or else its `author`, or else the same two of the feed | `author` |
+| `publishedAt` | `pubDate`, or else `dc:date` | `published` | `date_published` | `publishedAt` |
+| `updatedAt` | `atom:updated` | `updated` | `date_modified` | `updatedAt` |
+| `summary` | `description` | `summary` | `summary` | `summary` |
+| `content` | `content:encoded` | `content` | `content_html`, or else `content_text` | `content` |
 
-- **What a feed leaves out is nil.** Mastodon and Bluesky send items without a title, for example, and GitHub's releases have only `updatedAt`. A date that can't be read is nil too.
+- **What a feed leaves out is nil.** Mastodon and Bluesky send items without a title, for example, and GitHub's releases have only `updatedAt`. A date that can't be read is nil too, and so is a broken text in a JSON Feed, such as one with a line break that isn't escaped. The rest of the feed is read.
 - **`id` is always there**, and no two items of a feed have the same one: when two do, only the first stays. For an item without its own, the reader makes one from the link and the date, and the title takes the place of one that is missing. An item with no ID, link or title is left out.
 - **`title` and `author`** are text on one line. No HTML formatting is left in a title, or in an author from a script. An author from a feed is as the feed has it. Any of them can still have a `<` in it, so escape them before you put them in HTML.
 - **`link` and `website`** are absolute, and always `http` or `https`.
-- **`summary` and `content`** are HTML, as the feed sent it or the script printed it. Nothing in it was removed or made safe, so clean it before you show it in a web view. Relative links in it stay relative.
+- **`summary` and `content`** are HTML, as the feed sent it or the script printed it. Nothing in it was removed or made safe, so clean it before you show it in a web view. Relative links in it stay relative. Plain text in a JSON Feed becomes HTML: `<` is `&lt;`, and a line break is `<br>`.
 
-The readers don't read RSS 1.0 (`rdf:RDF`) or JSON Feed. They skip pictures, categories and the sound files of podcasts.
+The readers don't read RSS 1.0 (`rdf:RDF`). They skip pictures, categories and the sound files of podcasts.
 
 ## Use more than one reader
 
@@ -178,6 +182,7 @@ Each reader has its own `Feed` and `FeedItem`, with the same properties. In a fi
 ```swift
 import AtomFeed
 import Foundation
+import JSONFeed
 import RSSFeed
 
 struct Article {
@@ -194,13 +199,19 @@ extension Article {
     init(_ item: AtomFeed.FeedItem) {
         self.init(title: item.title, link: item.link, date: item.publishedAt ?? item.updatedAt)
     }
+
+    init(_ item: JSONFeed.FeedItem) {
+        self.init(title: item.title, link: item.link, date: item.publishedAt ?? item.updatedAt)
+    }
 }
 
 func articles(in data: Data, from address: URL) throws -> [Article] {
     if RSSReader().canRead(data) {
         try RSSReader().read(data, from: address).items.map { Article($0) }
-    } else {
+    } else if AtomReader().canRead(data) {
         try AtomReader().read(data, from: address).items.map { Article($0) }
+    } else {
+        try JSONReader().read(data, from: address).items.map { Article($0) }
     }
 }
 ```
