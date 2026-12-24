@@ -1,7 +1,7 @@
 import Foundation
 
-/// The JSON of a feed, with only what the reader uses. Each value is read on its own: one that is missing, broken or of another type is
-/// nil, and the rest of the feed is fine.
+/// The JSON of a feed, with only what the reader uses. Each value is read on its own: one that is missing, blank, broken or of another
+/// type is nil, and the rest of the feed is fine.
 struct FeedJSON: Decodable {
     let version: String?
     let title: String?
@@ -27,6 +27,9 @@ struct FeedJSON: Decodable {
         let authors: [String]
         let datePublished: String?
         let dateModified: String?
+        let summary: String?
+        let contentHTML: String?
+        let contentText: String?
 
         /// Throws only when the item isn't an object.
         init(from decoder: any Decoder) throws {
@@ -38,14 +41,18 @@ struct FeedJSON: Decodable {
             authors = item.authorNames
             datePublished = item.text(.datePublished)
             dateModified = item.text(.dateModified)
+            summary = item.text(.summary)
+            contentHTML = item.text(.contentHTML)
+            contentText = item.text(.contentText)
         }
     }
 }
 
 /// The keys of a feed, of an item and of an author.
 private enum Key: String, CodingKey {
-    case version, title, items, id, url, authors, author, name
+    case version, title, items, id, url, authors, author, name, summary
     case homePageURL = "home_page_url", externalURL = "external_url", datePublished = "date_published", dateModified = "date_modified"
+    case contentHTML = "content_html", contentText = "content_text"
 }
 
 private struct Author: Decodable {
@@ -67,7 +74,8 @@ private struct Entry<Value: Decodable>: Decodable {
 
 extension KeyedDecodingContainer<Key> {
     fileprivate func text(_ key: Key) -> String? {
-        try? decode(String.self, forKey: key)
+        guard let text = try? decode(String.self, forKey: key), !text.allSatisfy(\.isWhitespace) else { return nil }
+        return text
     }
 
     /// Some feeds write an ID or a title such as `1984` as a number. `Decimal` keeps all the digits of a long one.

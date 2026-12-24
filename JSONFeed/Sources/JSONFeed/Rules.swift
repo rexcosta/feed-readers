@@ -13,7 +13,8 @@ extension FeedItem {
 
         self.init(
             id: id, title: title, link: link, author: authors.isEmpty ? nil : authors.joined(separator: ", "),
-            publishedAt: publishedAt, updatedAt: item.dateModified.flatMap { Date(rfc3339: $0) }
+            publishedAt: publishedAt, updatedAt: item.dateModified.flatMap { Date(rfc3339: $0) },
+            summary: item.summary.map(html(ofSummary:)), content: item.contentHTML ?? item.contentText.map(html(ofText:))
         )
     }
 }

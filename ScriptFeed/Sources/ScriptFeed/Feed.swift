@@ -29,9 +29,9 @@ public struct FeedItem: Identifiable, Hashable, Sendable {
     public var publishedAt: Date?
     /// The only date in some feeds, such as the releases of a GitHub repository.
     public var updatedAt: Date?
-    /// HTML, as the feed sent it. Nothing in it was removed or made safe.
+    /// HTML, as the feed sent it. Nothing in it was removed or made safe. Plain text in a JSON Feed becomes HTML.
     public var summary: String?
-    /// HTML, as the feed sent it. Nothing in it was removed or made safe.
+    /// HTML, as the feed sent it. Nothing in it was removed or made safe. Plain text in a JSON Feed becomes HTML.
     public var content: String?
 
     public init(

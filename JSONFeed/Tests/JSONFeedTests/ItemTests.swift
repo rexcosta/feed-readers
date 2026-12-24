@@ -14,6 +14,23 @@ import Testing
         #expect(feed.items.map(\.title) == ["One"])
     }
 
+    @Test func anItemHasAllItsFields() throws {
+        let feed = try read(json(items: """
+            {
+                "id": "post-1", "url": "https://example.com/1", "external_url": "https://other.example/x", "title": "First post",
+                "authors": [{"name": "Alice", "url": "https://example.com/alice", "avatar": "https://example.com/alice.png"}],
+                "date_published": "2026-12-18T10:00:00Z", "date_modified": "2026-12-19T11:30:00Z",
+                "summary": "Short", "content_html": "<p>Long</p>", "content_text": "Long", "image": "https://example.com/1.png",
+                "tags": ["a"], "attachments": [{"url": "https://example.com/1.mp3", "mime_type": "audio/mpeg"}], "_custom": {"id": 7}
+            }
+            """))
+        let item = FeedItem(
+            id: "post-1", title: "First post", link: URL(string: "https://example.com/1"), author: "Alice",
+            publishedAt: at("2026-12-18T10:00:00Z"), updatedAt: at("2026-12-19T11:30:00Z"), summary: "Short", content: "<p>Long</p>"
+        )
+        #expect(feed == Feed(items: [item]))
+    }
+
     @Test(arguments: ["", #", "items": null"#, #", "items": {"0": {"id": "1"}}"#])
     func aFeedWithoutAListOfItemsHasNone(items: String) throws {
         #expect(try read(#"{"version": "https://jsonfeed.org/version/1.1", "title": "News"\#(items)}"#) == Feed(title: "News"))
