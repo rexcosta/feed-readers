@@ -1,4 +1,4 @@
-// RSSFeed and AtomFeed each have a copy of this file. Keep the two the same.
+// Every reader has a copy of this file. Keep them all the same.
 import Foundation
 
 /// What one feed holds.
