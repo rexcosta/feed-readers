@@ -2,17 +2,15 @@ import Foundation
 
 extension FeedItem {
     /// Nil when the item has no ID, no link and no title. `url` is the address of the feed.
-    init?(_ item: FeedJSON.Item, from url: URL, feedAuthors: [String]) {
+    init?(_ item: FeedJSON.Item, from url: URL, feedAuthor: String?) {
         let title = item.title.flatMap(plainText)
         // `url` is the page of the item itself. In a link blog, `external_url` is the article that it writes about.
         let link = item.url.flatMap { webLink($0, from: url) } ?? item.externalURL.flatMap { webLink($0, from: url) }
         let publishedAt = item.datePublished.flatMap { Date(rfc3339: $0) }
         guard let id = item.id.flatMap({ oneLine($0) }) ?? madeID(link: link, title: title, publishedAt: publishedAt) else { return nil }
 
-        let authors = item.authors.isEmpty ? feedAuthors : item.authors
-
         self.init(
-            id: id, title: title, link: link, author: authors.isEmpty ? nil : authors.joined(separator: ", "),
+            id: id, title: title, link: link, author: item.author ?? feedAuthor,
             publishedAt: publishedAt, updatedAt: item.dateModified.flatMap { Date(rfc3339: $0) },
             summary: item.summary.map(html(ofSummary:)), content: item.contentHTML ?? item.contentText.map(html(ofText:))
         )

@@ -6,7 +6,7 @@ struct FeedJSON: Decodable {
     let version: String?
     let title: String?
     let homePageURL: String?
-    let authors: [String]
+    let author: String?
     let items: [Item]
 
     /// Throws only when the JSON isn't an object.
@@ -15,7 +15,7 @@ struct FeedJSON: Decodable {
         version = feed.text(.version)
         title = feed.textOrNumber(.title)
         homePageURL = feed.text(.homePageURL)
-        authors = feed.authorNames
+        author = feed.authorNames
         items = feed.list(.items)
     }
 
@@ -24,7 +24,7 @@ struct FeedJSON: Decodable {
         let title: String?
         let url: String?
         let externalURL: String?
-        let authors: [String]
+        let author: String?
         let datePublished: String?
         let dateModified: String?
         let summary: String?
@@ -38,7 +38,7 @@ struct FeedJSON: Decodable {
             title = item.textOrNumber(.title)
             url = item.text(.url)
             externalURL = item.text(.externalURL)
-            authors = item.authorNames
+            author = item.authorNames
             datePublished = item.text(.datePublished)
             dateModified = item.text(.dateModified)
             summary = item.text(.summary)
@@ -88,10 +88,9 @@ extension KeyedDecodingContainer<Key> {
     }
 
     /// The names in `authors`, or else the one in `author`, which is all that version 1 has.
-    fileprivate var authorNames: [String] {
+    fileprivate var authorNames: String? {
         let authors: [Author] = list(.authors)
         let names = authors.compactMap(\.name)
-        if names.isEmpty, let name = (try? decode(Author.self, forKey: .author))?.name { return [name] }
-        return names
+        return names.isEmpty ? (try? decode(Author.self, forKey: .author))?.name : names.joined(separator: ", ")
     }
 }

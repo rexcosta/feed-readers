@@ -123,4 +123,13 @@ import Testing
             #expect(try read(json(ofFeed, items: #"{"id": "1", \#(keys)}"#)).items.first?.author == author)
         }
     }
+
+    /// With a copy for each item, a long name in a small feed would take gigabytes.
+    @Test func theAuthorOfTheFeedIsInMemoryOnce() throws {
+        let authors = #""authors": [{"name": "Alice of the news desk"}, {"name": "Bob"}]"#
+        let feed = try read(json(authors, items: #"{"id": "1"}, {"id": "2"}"#))
+        #expect(feed.items.map(\.author) == ["Alice of the news desk, Bob", "Alice of the news desk, Bob"])
+        let places = feed.items.map { $0.author?.utf8.withContiguousStorageIfAvailable { $0.baseAddress } }
+        #expect(places[0] != nil && places[0] == places[1])
+    }
 }

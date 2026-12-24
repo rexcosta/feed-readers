@@ -15,7 +15,7 @@ public struct JSONReader: Sendable {
         let json = try json(in: data)
         var ids: Set<String> = []
         let items = json.items
-            .compactMap { FeedItem($0, from: url, feedAuthors: json.authors) }
+            .compactMap { FeedItem($0, from: url, feedAuthor: json.author) }
             .filter { ids.insert($0.id).inserted }
         return Feed(title: json.title.flatMap(plainText), website: json.homePageURL.flatMap { webLink($0, from: url) }, items: items)
     }
