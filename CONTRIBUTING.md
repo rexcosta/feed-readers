@@ -6,7 +6,7 @@ Xcode 26 or later, for Swift 6.2.
 
 ## Build and test
 
-The repository has two packages, in `RSSFeed` and `AtomFeed`. The `Package.swift` at the top has both.
+The repository has three packages, in `RSSFeed`, `AtomFeed` and `ScriptFeed`. The `Package.swift` at the top has them all.
 
 Open it in Xcode, choose the `feed-readers-Package` scheme and press ⌘U to run all the tests.
 
@@ -21,7 +21,7 @@ For one reader alone, do the same in its folder. There, the scheme has the folde
 
 If the tests don't compile with the Command Line Tools, use Xcode's toolchain: put `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in front of the command.
 
-The tests don't need the network. The feeds in them are made up: don't copy real articles into a test.
+The tests don't need the network. The feeds in them are made up, and so is the website that the tests of `ScriptFeed` serve on your Mac: don't copy real articles into a test.
 
 ## Code
 
