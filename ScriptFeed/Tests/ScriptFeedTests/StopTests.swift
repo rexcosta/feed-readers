@@ -43,9 +43,10 @@ private let program = "sleep 60 >/dev/null 2>&1 & echo $! > pid"
         }
     }
 
-    @Test func aScriptIsStoppedWhenItsTaskIsCancelled() async throws {
+    @Test(arguments: [30, .infinity] as [TimeInterval])
+    func aScriptIsStoppedWhenItsTaskIsCancelled(timeout: TimeInterval) async throws {
         let script = try Script("\(program); wait")
-        let task = Task { try await script.read() }
+        let task = Task { try await script.read(timeout: timeout) }
         let process = try await script.processID()
         task.cancel()
         await #expect(throws: ScriptError.cancelled) { try await task.value }
@@ -63,9 +64,10 @@ private let program = "sleep 60 >/dev/null 2>&1 & echo $! > pid"
         #expect(script.text(of: "ran") == nil)
     }
 
-    @Test func aStoppedScriptHasTimeToCleanUp() async throws {
-        let script = try Script("trap 'sleep 0.5; echo > cleaned; exit' TERM; \(program); wait")
-        await #expect(throws: ScriptError.timedOut) { try await script.read(timeout: 1) }
+    @Test(arguments: [("wait", 1, .timedOut), ("yes", 30, .tooLarge)] as [(String, TimeInterval, ScriptError)])
+    func aStoppedScriptHasTimeToCleanUp(work: String, timeout: TimeInterval, error: ScriptError) async throws {
+        let script = try Script("trap 'sleep 0.5; echo > cleaned; exit' TERM; \(program); \(work)")
+        await #expect(throws: error) { try await script.read(timeout: timeout) }
         #expect(script.text(of: "cleaned") != nil)
     }
 
