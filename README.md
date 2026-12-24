@@ -17,7 +17,7 @@ Each one stands on its own, so an app imports only the ones it needs. Both have 
 Add the package to your `Package.swift`, with a product for each format you want to read:
 
 ```swift
-dependencies: [.package(url: "https://github.com/rexcosta/feed-readers", branch: "main")],
+dependencies: [.package(url: "https://github.com/rexcosta/feed-readers", from: "1.0.0")],
 targets: [
     .target(name: "YourTarget", dependencies: [
         .product(name: "RSSFeed", package: "feed-readers"),
@@ -28,7 +28,7 @@ targets: [
 
 Leave out the line of a reader you don't need, and it isn't built. In an Xcode project, choose **File > Add Package Dependencies…**, paste the address of the repository, and choose a target for each reader you want.
 
-The package has no tagged version yet, so this follows `main`. When a version is tagged, use `from: "<version>"` in place of `branch: "main"`. For a copy on your Mac, use `.package(path: "../feed-readers")`.
+`from: "1.0.0"` takes the newest `1.x` version. To follow `main` instead, use `branch: "main"`. For a copy on your Mac, use `.package(path: "../feed-readers")`.
 
 ## Read a feed
 
