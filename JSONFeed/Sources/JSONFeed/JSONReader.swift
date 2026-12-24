@@ -13,7 +13,11 @@ public struct JSONReader: Sendable {
     /// The feed in the data. `url` is where the data came from: it makes relative links absolute.
     public func read(_ data: Data, from url: URL) throws(FeedError) -> Feed {
         let json = try json(in: data)
-        return Feed(title: json.title.flatMap(plainText))
+        var ids: Set<String> = []
+        let items = json.items
+            .compactMap { FeedItem($0, from: url, feedAuthors: json.authors) }
+            .filter { ids.insert($0.id).inserted }
+        return Feed(title: json.title.flatMap(plainText), website: json.homePageURL.flatMap { webLink($0, from: url) }, items: items)
     }
 }
 
