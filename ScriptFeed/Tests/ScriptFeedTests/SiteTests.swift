@@ -21,6 +21,12 @@ private func readmeScript(_ number: Int) throws -> Script {
         #expect(feed.items.map(\.publishedAt) == [at("2026-12-18T00:00:00Z"), at("2026-12-17T08:30:00Z")])
     }
 
+    /// `xmllint` would take such a page for Latin-1.
+    @Test func aPageThatDoesNotSayItsCharsetIsReadAsUTF8() async throws {
+        let site = try await Site()
+        #expect(try await readmeScript(0).read(from: site.page("/without-charset")).items.map(\.title) == ["Café Zwei"])
+    }
+
     @Test(arguments: [0, 1]) func aPageThatIsGoneGivesTheWordsOfCurl(script: Int) async throws {
         let site = try await Site(), script = try readmeScript(script)
         let error = await #expect(throws: ScriptError.self) { try await script.read(from: site.page("/gone")) }

@@ -64,7 +64,7 @@ Write a bash script that reads a page of the website and prints its items as JSO
 set -euo pipefail
 
 page=$(curl -fsSL "$1")
-get() { xmllint --html --xpath "$1" - <<<"$page" 2>/dev/null; }
+get() { printf '<meta charset=utf-8>%s' "$page" | xmllint --html --xpath "$1" - 2>/dev/null; }
 
 count=$(get 'count(//article)')
 if [ "$count" = 0 ]; then echo "Found no articles on the page" >&2; exit 1; fi
@@ -115,28 +115,35 @@ do {
 
 **Run only scripts you trust.** A script can do on the Mac whatever your app can.
 
+**An app with the App Sandbox** can run a script only from its own bundle or container, so copy it there first. Any other ends with 126 and "Operation not permitted". In such an app, bash can't use `<<` and `<<<`. Use a pipe instead, as the first script does.
+
 ### Write a script
 
-- **Each line is one item**, as a JSON object with the names of `FeedItem`, such as `title` and `publishedAt`. All of them are optional, but an item needs an `id`, a `link` or a `title`. `jq` makes every text safe for JSON. Keep its `-c`: without it, one item takes several lines.
-- **`$1` is the address** that you give to `read`. It also makes relative links absolute.
+- **Each line is one item**, as a JSON object with the names of `FeedItem`, such as `title` and `publishedAt`. All of them are optional, but an item needs an `id`, a `link` or a `title`. `jq` makes every text safe for JSON. Keep its `-c`: without it, one item takes several lines. A line that isn't an item is left out without an error, so don't print a list with brackets and commas.
+- **`$1` is the address** that you give to `read`. It also makes relative links absolute. The script runs in its own folder, so it can use the files next to it.
 - **`set -euo pipefail` and the check for no articles** make an error of a page that is gone or has a new design. Without them, it looks like a website without news.
+- **`<meta charset=utf-8>`** tells `xmllint` that the page is in UTF-8. Without it, "Café" can become "CafÃ©".
+- **For the newest items only**, let `jq` choose them: `.posts[:20][]`. With `| head -n 20`, `jq` can't print the rest, and `pipefail` makes an error of that: the script ends with 141.
+- **Programs that the script starts with `&`** need a `wait` at the end. When the script ends, they are stopped, and what they didn't print yet is lost.
 - **A date** is written like `2026-12-18`, `2026-12-18T10:00:00+01:00` or `18 December 2026`. Turn any other into one of these: a Unix time with `todate` in `jq`, and "December 18, 2026" with `LC_ALL=C date -j -f '%B %d, %Y' "$date" +%F`.
-- **An `id`** has to be the same each time the script runs. Without one, the reader makes it from the link, the date and the title. So print one, such as the link, when the script works out the date from "2 days ago".
+- **An `id`** has to be the same each time the script runs, and different for each item. Without one, the reader makes it from the link and the date, and the title takes the place of one that is missing. So print an `id` when the script works out the date from "2 days ago", and when several items have the same link.
 - **The programs of macOS** are enough: `bash` 3.2, `curl`, `xmllint` and `jq`. macOS 14 has no `jq` yet: install it there with Homebrew, and the script finds it.
 
-To try a script, run it in Terminal: `bash example-news.sh https://example.com/news`.
+To try a script, go to its folder in Terminal and run it as the reader does: `/bin/bash example-news.sh https://example.com/news; echo $?`. The last line is the exit code, and has to be 0.
 
 ### When a script fails
 
 `read` throws a `ScriptError`, as a typed throw:
 
-- `failed(exitCode:message:)` when the script ends with an exit code other than 0. The message is what it wrote to standard error, or nil when it wrote nothing. For a page that is gone, both scripts above give 22 and `curl: (22) The requested URL returned error: 404`.
+- `failed(exitCode:message:)` when the script ends with an exit code other than 0. The message is what it wrote to standard error, or nil when it wrote nothing. For a page that is gone, both scripts above give 22 and `curl: (22) The requested URL returned error: 404`. As in Terminal, 126 means that the script can't be started, 127 that it or a program in it isn't there, and 128 plus a number that a signal with this number ended it.
 - `wrongFormat` when it printed something, but no item. A script that prints nothing gives a feed without items.
 - `timedOut` when it took more than 60 seconds. `ScriptReader(timeout: 10)` gives it 10.
 - `tooLarge` when it printed more than 10 MB.
 - `cancelled` when the task was cancelled.
 
 A script that takes too long, prints too much or is cancelled is stopped with the programs it started. They have 2 seconds to clean up.
+
+At most 8 scripts run at the same time. The others wait, and the time of each one starts when it does.
 
 ## What you get
 
@@ -157,7 +164,7 @@ A script that takes too long, prints too much or is cancelled is stopped with th
 | `content` | `content:encoded` | `content` | `content` |
 
 - **What a feed leaves out is nil.** Mastodon and Bluesky send items without a title, for example, and GitHub's releases have only `updatedAt`. A date that can't be read is nil too.
-- **`id` is always there**, and no two items of a feed have the same one: when two do, only the first stays. For an item without its own, the reader makes one from the link, the date and the title. An item with no ID, link or title is left out.
+- **`id` is always there**, and no two items of a feed have the same one: when two do, only the first stays. For an item without its own, the reader makes one from the link and the date, and the title takes the place of one that is missing. An item with no ID, link or title is left out.
 - **`title` and `author`** are text on one line. No HTML formatting is left in a title, or in an author from a script. An author from a feed is as the feed has it. Any of them can still have a `<` in it, so escape them before you put them in HTML.
 - **`link` and `website`** are absolute, and always `http` or `https`.
 - **`summary` and `content`** are HTML, as the feed sent it or the script printed it. Nothing in it was removed or made safe, so clean it before you show it in a web view. Relative links in it stay relative.

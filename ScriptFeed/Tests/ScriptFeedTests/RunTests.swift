@@ -32,6 +32,14 @@ import ScriptFeed
         #expect(title == "\(own["PATH"]!):/opt/homebrew/bin:/usr/local/bin \(own["HOME"]!)")
     }
 
+    /// The Finder opens an app without Homebrew's folders and without a language, and Terminal has both.
+    @Test func aScriptIsTheSameInAnAppFromTheFinder() async throws {
+        let reader = ScriptReader(timeout: 30, environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/Users/me"])
+        let script = try Script(#"jq -nc --arg title "$(cut -c 1-4 <<<Café-Bar) $PATH" '{$title}'"#)
+        let titles = try await reader.read(script.file, from: address).items.map(\.title)
+        #expect(titles == ["Café /usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"])
+    }
+
     @Test func aScriptGetsNoInput() async throws {
         #expect(try await Script(#"cat; echo '{"title":"One"}'"#).read().items.count == 1)
     }
@@ -47,6 +55,28 @@ import ScriptFeed
                 }
             }
             try await group.waitForAll()
+        }
+    }
+
+    /// An app can open only so many files, and each script needs some of them.
+    @Test func noMoreThanEightScriptsRunAtTheSameTime() async throws {
+        // Each script prints how many there are.
+        let script = try Script(#"mkdir running.$$; sleep 0.2; jq -nc --arg title "$(ls -d running.* | wc -l)" '{$title}'; rmdir running.$$"#)
+        let counts = try await withThrowingTaskGroup(of: String?.self) { group in
+            for _ in 1...24 { group.addTask { try await script.read().items.first?.title } }
+            return try await group.reduce(into: []) { $0.append(Int($1 ?? "") ?? .max) }
+        }
+        #expect(counts.count == 24)
+        #expect(counts.allSatisfy { $0 <= 8 }, "\(counts)")
+    }
+
+    @Test func aScriptThatWaitsForItsTurnCanBeCancelled() async throws {
+        let turns = Turns(1)
+        try await turns.take {
+            let second = Task { try await turns.take { Issue.record("It ran without a turn") } }
+            try await Task.sleep(for: .milliseconds(100))
+            second.cancel()
+            await #expect(throws: CancellationError.self) { try await second.value }
         }
     }
 

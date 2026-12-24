@@ -31,7 +31,7 @@ final class Script: Sendable {
 
     /// The process that the script writes to the file "pid", as soon as it is there.
     func processID() async throws -> pid_t {
-        let end = ContinuousClock.now + .seconds(10)
+        let end = ContinuousClock.now + .seconds(30)
         while ContinuousClock.now < end {
             // The line feed comes last, so the number before it is complete.
             if let line = text(of: "pid"), line.hasSuffix("\n"), let process = pid_t(line.dropLast()) { return process }

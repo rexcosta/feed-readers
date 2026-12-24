@@ -1,4 +1,4 @@
-// From firebase-wrapper. The limit for how much a command prints is new here.
+// From firebase-wrapper. New here: the limit for how much a command prints, and the stop for what it leaves running.
 import Foundation
 import Subprocess
 import System
@@ -7,7 +7,7 @@ import System
 struct Command {
     var executable: String
     var arguments: [String]
-    /// Added to the app's own environment.
+    /// All of it. Nothing else comes from the app.
     var environment: [String: String]
     var folder: URL
     var timeout: TimeInterval
@@ -38,8 +38,8 @@ extension TimeInterval {
 ///
 /// Each command starts in a session of its own, without the app's terminal: a program that would ask the person
 /// something there fails at once instead of waiting. A command that is cancelled, runs out of time or prints too much is
-/// stopped with the programs it started, which get 2 seconds to clean up. A time limit under 1 second, or NaN, is
-/// 1 second, and `.infinity` means no limit.
+/// stopped with the programs it started, which get 2 seconds to clean up. A program that still runs when its command ends
+/// gets SIGTERM. A time limit under 1 second, or NaN, is 1 second, and `.infinity` means no limit.
 struct ProcessRunner {
     /// About 30 years: longer timeouts never end.
     private static let longestTimeout: TimeInterval = 1e9
@@ -69,10 +69,10 @@ struct ProcessRunner {
         // A task cancelled before the command starts runs nothing.
         try Task.checkCancellation()
 
-        var added: [Environment.Key: String?] = [:]
+        var environment: [Environment.Key: String] = [:]
         for (name, value) in command.environment {
             // Only the signature of `init?(rawValue:)` can fail: any name makes a key.
-            added[Environment.Key(rawValue: name)!] = value
+            environment[Environment.Key(rawValue: name)!] = value
         }
 
         var options = PlatformOptions()
@@ -84,7 +84,7 @@ struct ProcessRunner {
 
         do {
             let result = try await Subprocess.run(
-                .path(FilePath(command.executable)), arguments: Arguments(command.arguments), environment: .inherit.updating(added),
+                .path(FilePath(command.executable)), arguments: Arguments(command.arguments), environment: .custom(environment),
                 workingDirectory: FilePath(command.folder.path(percentEncoded: false)), platformOptions: options,
                 input: .none, output: .sequence, error: .sequence
             ) { execution in
@@ -99,7 +99,11 @@ struct ProcessRunner {
                         for try await part in group { if part.isOutput { output = part.data } else { errors = part.data } }
                         return (output, errors)
                     }
-                    if Task.isCancelled { await Self.endGroup(of: process) }
+                    // A command can close its outputs and go on. Until it ends, a stop has to reach its programs too.
+                    while Self.isRunning(process) { try await Task.sleep(for: .milliseconds(20)) }
+                    // A cancelled command is stopped, and that ends its outputs without an error.
+                    try Task.checkCancellation()
+                    kill(-process, SIGTERM)
                     return printed
                 } catch {
                     // A cancelled command has got its SIGTERM already. One that printed too much hasn't.
@@ -108,9 +112,6 @@ struct ProcessRunner {
                     throw error
                 }
             }
-            // A cancelled command is stopped, but what it printed until then still comes back.
-            try Task.checkCancellation()
-
             let (output, errors) = result.closureResult
             return CommandResult(
                 exitCode: result.terminationStatus.code, stdout: output, stderr: String(decoding: errors, as: UTF8.self)
@@ -118,6 +119,12 @@ struct ProcessRunner {
         } catch let error as SubprocessError {
             throw SubprocessFailure(error: error)
         }
+    }
+
+    /// Whether the command's own process still runs. This doesn't reap it, because swift-subprocess does.
+    private static func isRunning(_ process: pid_t) -> Bool {
+        var info = siginfo_t()
+        return waitid(P_PID, id_t(process), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == 0
     }
 
     /// Waits until no program of a stopped command runs any more, and stops the ones that go on after `timeToCleanUp`.

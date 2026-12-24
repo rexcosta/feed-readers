@@ -12,6 +12,14 @@ private let program = "sleep 60 >/dev/null 2>&1 & echo $! > pid"
         #expect(try await ends(script.processID()))
     }
 
+    /// Also when the script closed its outputs, and so looks as if it had ended.
+    @Test(arguments: ["", "exec >/dev/null 2>&1;"])
+    func aProgramThatRefusesToStopIsStoppedWithItsScript(closing: String) async throws {
+        let script = try Script("(trap '' TERM; exec sleep 60) >/dev/null 2>&1 & echo $! > pid; \(closing) wait")
+        await #expect(throws: ScriptError.timedOut) { try await script.read(timeout: 1) }
+        #expect(try await ends(script.processID()))
+    }
+
     @Test(arguments: [0.2, 0, -5, .nan, -.infinity] as [TimeInterval])
     func aTimeLimitUnderOneSecondIsOneSecond(timeout: TimeInterval) async throws {
         let script = try Script("exec sleep 5"), start = ContinuousClock.now
@@ -54,14 +62,14 @@ private let program = "sleep 60 >/dev/null 2>&1 & echo $! > pid"
     }
 
     @Test func aTaskThatIsCancelledAlreadyRunsNothing() async throws {
-        let script = try Script("echo > ran")
+        // A script without a folder can't be started. Without a time limit, only the script itself can end this.
+        let script = URL(filePath: "/no/such/folder/script.sh")
         let task = Task {
             while !Task.isCancelled { await Task.yield() }
-            return try await script.read()
+            return try await ScriptReader(timeout: .infinity).read(script, from: address)
         }
         task.cancel()
         await #expect(throws: ScriptError.cancelled) { try await task.value }
-        #expect(script.text(of: "ran") == nil)
     }
 
     @Test(arguments: [("wait", 1, .timedOut), ("yes", 30, .tooLarge)] as [(String, TimeInterval, ScriptError)])
@@ -71,10 +79,10 @@ private let program = "sleep 60 >/dev/null 2>&1 & echo $! > pid"
         #expect(script.text(of: "cleaned") != nil)
     }
 
-    @Test func aProgramThatIsLeftRunningDoesNotHoldUpTheItems() async throws {
+    @Test func aProgramThatIsLeftRunningIsStoppedAndDoesNotHoldUpTheItems() async throws {
         let script = try Script(#"sleep 60 & echo $! > pid; echo '{"title":"One"}'"#), start = ContinuousClock.now
         #expect(try await script.read().items.count == 1)
         #expect(ContinuousClock.now - start < .seconds(20))
-        kill(try await script.processID(), SIGKILL)
+        #expect(try await ends(script.processID()))
     }
 }

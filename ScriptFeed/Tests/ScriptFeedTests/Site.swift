@@ -22,6 +22,12 @@ private let pages = [
           {"id": 2, "title": "Café Zwei", "url": "/news/two", "date": "2026-12-17T09:30:00+01:00"}
         ]}
         """#,
+    "/without-charset": """
+        <!DOCTYPE html>
+        <html><head><title>Exämple News</title></head><body>
+        <article><h2><a href="/news/two">Café Zwei</a></h2></article>
+        </body></html>
+        """,
     "/new-design": "<!DOCTYPE html><html><body><main><section>A new design</section></main></body></html>",
 ]
 

@@ -40,7 +40,7 @@ These run in the top folder. In the folder of a reader, they do the same for tha
 
 - **`RSSFeed`**: `RSSParser` goes through the XML and gathers the texts of the channel and of each item. `Rules.swift` makes a `FeedItem` of these texts, and says which element comes first. `DateReader.swift` and `PlainText.swift` read the dates and the titles.
 - **`AtomFeed`**: `FeedXML` reads the XML into a tree of `Element`, and `AtomReader.swift` makes a `FeedItem` of each entry in it. `Links.swift` finds the web page, `HTML.swift` reads a title, a summary or a content by its `type`, and `Dates.swift` and `PlainText.swift` read the dates and the titles.
-- **`ScriptFeed`**: `ScriptReader` runs `/bin/bash` with the script and the address, and says what went wrong as a `ScriptError`. `CommandRunner.swift` starts the script with swift-subprocess, reads what it prints and stops it. It comes from `firebase-wrapper`, so a fix in one may belong in the other. `Rules.swift` makes a `FeedItem` of each line. The tests run real scripts. `Site.swift` is a made-up website on this Mac, and `SiteTests` takes the two bash scripts out of `README.md` and runs them on it.
+- **`ScriptFeed`**: `ScriptReader` runs `/bin/bash` with the script and the address, and says what went wrong as a `ScriptError`. `Turns.swift` lets only 8 scripts run at the same time. `CommandRunner.swift` starts the script with swift-subprocess, reads what it prints and stops it. It comes from `firebase-wrapper`, so a fix in one may belong in the other. `Rules.swift` makes a `FeedItem` of each line. The tests run real scripts. `Site.swift` is a made-up website on this Mac, and `SiteTests` takes the two bash scripts out of `README.md` and runs them on it.
 
 ### What feeds and `XMLParser` do that isn't obvious
 
@@ -53,7 +53,10 @@ These run in the top folder. In the folder of a reader, they do the same for tha
 
 ### What scripts do that isn't obvious
 
-- An app that was opened from the Finder has a `PATH` without Homebrew's folders. `ScriptReader` adds them, because on macOS 14 `jq` comes from there.
+- An app that was opened from the Finder has a `PATH` without Homebrew's folders, and no language. `ScriptReader` adds both. On macOS 14, `jq` comes from Homebrew. Without a language, bash and `cut -c` cut an "é" in half.
+- Such an app can have only 256 files open, and a script needs up to 7 of them. When swift-subprocess can't open its first ones, no script runs until the app quits. `ulimit -n 256` gives a program in Terminal the same limit.
+- A script can close its outputs and go on, and it can end and leave programs behind. So `CommandRunner` waits until the script itself has ended, and then stops what it left.
+- In an app with the App Sandbox, bash can't make its temporary files for `<<` and `<<<`, wherever `TMPDIR` points. So the script in `README.md` uses a pipe.
 - `jq` leaves the character U+2028 in a text as it is, and Swift's `isNewline` would split the line there. So only a line feed ends a line.
 - `JSONDecoder` refuses a line with half a character in it, which `cut -c` can leave. `String(decoding:as:)` turns it into "�" first.
 - Both outputs of a script are read in one task group. With `async let`, a script that writes errors without end is noticed only when its time is up.
