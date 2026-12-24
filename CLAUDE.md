@@ -2,10 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-The repository has two Swift packages, each in a folder of its own:
+The repository has three Swift packages, each in a folder of its own:
 
 - **`RSSFeed/`**: `RSSReader`, which reads RSS feeds.
 - **`AtomFeed/`**: `AtomReader`, which reads Atom feeds.
+- **`ScriptFeed/`**: `ScriptReader`, which runs a bash script for a website without a feed, and reads the items that it prints.
 
 ## Commands
 
@@ -13,26 +14,33 @@ Use Xcode's toolchain for every build and test. `xcode-select` points at the Com
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-swift build --build-tests                                    # both readers, tests included
+swift build --build-tests                                    # all readers, tests included
 swift test                                                   # all tests
 swift test --filter AtomFeedTests                            # one reader
 swift test --filter RSSFeedTests.ItemTests                   # one suite
 swift test --filter 'RSSFeedTests.ItemTests/blankTextIsNil'  # one test
 ```
 
-These run in the top folder. In the folder of a reader, they do the same for that reader alone. Some suites, such as `DateTests`, are in both packages, so start a filter with the test target.
+These run in the top folder. In the folder of a reader, they do the same for that reader alone. Some suites, such as `DateTests`, are in more than one package, so start a filter with the test target.
 
 ## How the repository is put together
 
-- **`Package.swift` at the top** offers both products, so that an app can choose. It is the only one SwiftPM reads when an app adds the repository by its URL. Its targets point into the two folders. Each folder also has a `Package.swift` of its own, to work on that reader alone. A change to a target or a platform goes in both.
-- **No shared code**, on purpose: each reader stands on its own. So each has its own `Feed`, `FeedItem` and `FeedError`, and `Feed.swift` is the same file in both. Change the two together. `cmp RSSFeed/Sources/RSSFeed/Feed.swift AtomFeed/Sources/AtomFeed/Feed.swift` prints nothing when they are the same.
-- **The same API.** `RSSReader` and `AtomReader` have the same two methods, `canRead` and `read`, and follow the same rules for IDs, titles, links and dates. A fix in one may belong in the other too.
+- **`Package.swift` at the top** offers all products, so that an app can choose. It is the only one SwiftPM reads when an app adds the repository by its URL. Its targets point into the folders. Each folder also has a `Package.swift` of its own, to work on that reader alone. A change to a target or a platform goes in both.
+- **No shared code**, on purpose: each reader stands on its own. So each has its own `Feed`, `FeedItem` and `FeedError`, and `Feed.swift` is the same file in all of them. `DateReader.swift` and `PlainText.swift` are the same files in `RSSFeed` and `ScriptFeed`. Change the copies together. This prints nothing when they are the same:
+
+  ```sh
+  for reader in AtomFeed ScriptFeed; do cmp RSSFeed/Sources/RSSFeed/Feed.swift $reader/Sources/$reader/Feed.swift; done
+  for file in DateReader PlainText; do cmp RSSFeed/Sources/RSSFeed/$file.swift ScriptFeed/Sources/ScriptFeed/$file.swift; done
+  ```
+
+- **The same API.** `RSSReader` and `AtomReader` have the same two methods, `canRead` and `read`, and follow the same rules for IDs, titles, links and dates. A fix in one may belong in the others too. `ScriptReader` follows these rules, but has no `canRead`, and its `read` is async and throws a `ScriptError`. `FeedError` is in `ScriptFeed` only because `Feed.swift` is the same file everywhere.
 - **A new reader** gets a folder of the same shape, with a copy of `Feed.swift`, a product and two targets in the `Package.swift` at the top, and its place in `README.md`.
 
 ### Inside each reader
 
 - **`RSSFeed`**: `RSSParser` goes through the XML and gathers the texts of the channel and of each item. `Rules.swift` makes a `FeedItem` of these texts, and says which element comes first. `DateReader.swift` and `PlainText.swift` read the dates and the titles.
 - **`AtomFeed`**: `FeedXML` reads the XML into a tree of `Element`, and `AtomReader.swift` makes a `FeedItem` of each entry in it. `Links.swift` finds the web page, `HTML.swift` reads a title, a summary or a content by its `type`, and `Dates.swift` and `PlainText.swift` read the dates and the titles.
+- **`ScriptFeed`**: `ScriptReader` runs `/bin/bash` with the script and the address, and says what went wrong as a `ScriptError`. `CommandRunner.swift` starts the script with swift-subprocess, reads what it prints and stops it. It comes from `firebase-wrapper`, so a fix in one may belong in the other. `Rules.swift` makes a `FeedItem` of each line. The tests run real scripts. `Site.swift` is a made-up website on this Mac, and `SiteTests` takes the two bash scripts out of `README.md` and runs them on it.
 
 ### What feeds and `XMLParser` do that isn't obvious
 
@@ -43,13 +51,22 @@ These run in the top folder. In the folder of a reader, they do the same for tha
 - Nothing in RSS says whether a title is text or HTML. `RSSFeed` removes only the tags that people use in a title, so `Array<Element>` stays.
 - Feeds leave things out: Mastodon and Bluesky have no titles, Hacker News has no IDs, and the Swift blog and GitHub's releases have only `updated`.
 
+### What scripts do that isn't obvious
+
+- An app that was opened from the Finder has a `PATH` without Homebrew's folders. `ScriptReader` adds them, because on macOS 14 `jq` comes from there.
+- `jq` leaves the character U+2028 in a text as it is, and Swift's `isNewline` would split the line there. So only a line feed ends a line.
+- `JSONDecoder` refuses a line with half a character in it, which `cut -c` can leave. `String(decoding:as:)` turns it into "�" first.
+- Both outputs of a script are read in one task group. With `async let`, a script that writes errors without end is noticed only when its time is up.
+- `jq` without `-c` prints an item over several lines. None of them is an item, so `read` throws `wrongFormat`, and not a feed without items.
+- A loop with `echo` takes seconds to print 10 MB on a busy Mac, and so does `tr`. The tests use `yes` and `cat`.
+
 ## Rules
 
-- One odd item never makes a feed unreadable: what can't be read is nil. Only an error in the XML does, such as `&nbsp;` outside CDATA: `read` then throws `brokenXML`.
+- One odd item never makes a feed unreadable: what can't be read is nil. Only an error in the XML does, such as `&nbsp;` outside CDATA: `read` then throws `brokenXML`. A script that fails gives no items either, also not those it printed before: half a list looks like a whole one.
 - A feed never makes an app load or open anything by itself. External entities stay off, only `http` and `https` links are kept, and `NSAttributedString` never reads the HTML, because it can load things from the network.
 - Dates are read the same way on every Mac: with the Gregorian calendar and GMT, never with the settings of the Mac.
-- Foundation only, no other packages.
-- Test feeds are short and made up. No copies of real articles, and no network.
+- Foundation only, no other packages. The one exception is `ScriptFeed`, which starts scripts with swift-subprocess. Its tests also use Network, for the made-up website.
+- Test feeds, scripts and pages are short and made up. No copies of real articles, and no network.
 - Keep `README.md` in step with changes to public behavior.
 - The docs use short, plain sentences that say what a thing does and why. Write new ones the same way.
 

@@ -1,11 +1,12 @@
 # feed-readers
 
-A Swift package that reads news feeds, for a Mac app or a command-line tool. Give it the data of a feed, and it gives you the title, the website and the items of that feed. It has two products, one for each format:
+A Swift package that reads news feeds, for a Mac app or a command-line tool. Give it the data of a feed, and it gives you the title, the website and the items of that feed. For a website without a feed, give it a script. It has three products:
 
 - **`RSSFeed`** reads RSS, of any version whose root element is `rss`.
 - **`AtomFeed`** reads Atom.
+- **`ScriptFeed`** runs a bash script of yours, which picks the items out of a web page.
 
-Each one stands on its own, so an app imports only the ones it needs. Both have the same API and use nothing but Foundation. They read the feeds that exist, not only the ones that follow the standard.
+Each one stands on its own, so an app imports only the ones it needs. `RSSFeed` and `AtomFeed` have the same API and use nothing but Foundation. They read the feeds that exist, not only the ones that follow the standard. `ScriptFeed` gives items with the same properties, and runs the script with [swift-subprocess](https://github.com/swiftlang/swift-subprocess).
 
 ## Requirements
 
@@ -14,7 +15,7 @@ Each one stands on its own, so an app imports only the ones it needs. Both have 
 
 ## Choose your readers
 
-Add the package to your `Package.swift`, with a product for each format you want to read:
+Add the package to your `Package.swift`, with a product for each reader you want:
 
 ```swift
 dependencies: [.package(url: "https://github.com/rexcosta/feed-readers", from: "1.0.0")],
@@ -22,11 +23,12 @@ targets: [
     .target(name: "YourTarget", dependencies: [
         .product(name: "RSSFeed", package: "feed-readers"),
         .product(name: "AtomFeed", package: "feed-readers"),
+        .product(name: "ScriptFeed", package: "feed-readers"),
     ]),
 ]
 ```
 
-Leave out the line of a reader you don't need, and it isn't built. In an Xcode project, choose **File > Add Package Dependencies…**, paste the address of the repository, and choose a target for each reader you want.
+Leave out the line of a reader you don't need, and it isn't built. SwiftPM downloads swift-subprocess in any case, but builds it only for `ScriptFeed`. In an Xcode project, choose **File > Add Package Dependencies…**, paste the address of the repository, and choose a target for each reader you want.
 
 `from: "1.0.0"` takes the newest `1.x` version. To follow `main` instead, use `branch: "main"`. For a copy on your Mac, use `.package(path: "../feed-readers")`.
 
@@ -46,42 +48,125 @@ for item in feed.items {
 }
 ```
 
-For Atom, import `AtomFeed` and use `AtomReader`. Each reader has two methods:
+For Atom, import `AtomFeed` and use `AtomReader`. Both readers have two methods:
 
 - `canRead(_:)` says whether the data is a feed in its format. It looks at the root element only.
 - `read(_:from:)` gives the `Feed`. The address is where the data came from, and makes relative links absolute. It throws a `FeedError`, as a typed throw: `wrongFormat` when the data isn't a feed in this format, and `brokenXML(line:)` when the XML has an error.
 
-The readers don't download anything: your app gets the data, as in the example.
+Neither of them downloads anything: your app gets the data, as in the example.
+
+## Read a website without a feed
+
+Write a bash script that reads a page of the website and prints its items as JSON, one on each line. This one is for a made-up website:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+page=$(curl -fsSL "$1")
+get() { xmllint --html --xpath "$1" - <<<"$page" 2>/dev/null; }
+
+count=$(get 'count(//article)')
+if [ "$count" = 0 ]; then echo "Found no articles on the page" >&2; exit 1; fi
+
+for ((i = 1; i <= count; i++)); do
+  article="(//article)[$i]"
+  jq -nc \
+    --arg title "$(get "string($article//h2)")" \
+    --arg link "$(get "string($article//h2/a/@href)")" \
+    --arg date "$(get "string($article//time/@datetime)")" \
+    '{$title, $link, publishedAt: $date}'
+done
+```
+
+For each article, it prints a line such as this one:
+
+```json
+{"title":"Tom & \"co\" open a shop","link":"/news/one?ref=list&n=1","publishedAt":"2026-12-18"}
+```
+
+For another website, change the paths, such as `//article` and `//h2/a/@href`. For a website with a JSON API, a script is even shorter:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+curl -fsSL "$1" | jq -c '.posts[] | {id, title, link: .url, publishedAt: .date}'
+```
+
+`ScriptReader` runs the script and gives you the items:
+
+```swift
+import Foundation
+import ScriptFeed
+
+let script = URL(filePath: "/Users/me/Scripts/example-news.sh")
+let website = URL(string: "https://example.com/news")!
+
+do {
+    let feed = try await ScriptReader().read(script, from: website)
+    for item in feed.items {
+        print(item.title ?? "No title", item.link?.absoluteString ?? "")
+    }
+} catch .failed(let exitCode, let message) {
+    print("The script ended with \(exitCode):", message ?? "no message")
+}
+```
+
+**Run only scripts you trust.** A script can do on the Mac whatever your app can.
+
+### Write a script
+
+- **Each line is one item**, as a JSON object with the names of `FeedItem`, such as `title` and `publishedAt`. All of them are optional, but an item needs an `id`, a `link` or a `title`. `jq` makes every text safe for JSON. Keep its `-c`: without it, one item takes several lines.
+- **`$1` is the address** that you give to `read`. It also makes relative links absolute.
+- **`set -euo pipefail` and the check for no articles** make an error of a page that is gone or has a new design. Without them, it looks like a website without news.
+- **A date** is written like `2026-12-18`, `2026-12-18T10:00:00+01:00` or `18 December 2026`. Turn any other into one of these: a Unix time with `todate` in `jq`, and "December 18, 2026" with `LC_ALL=C date -j -f '%B %d, %Y' "$date" +%F`.
+- **An `id`** has to be the same each time the script runs. Without one, the reader makes it from the link, the date and the title. So print one, such as the link, when the script works out the date from "2 days ago".
+- **The programs of macOS** are enough: `bash` 3.2, `curl`, `xmllint` and `jq`. macOS 14 has no `jq` yet: install it there with Homebrew, and the script finds it.
+
+To try a script, run it in Terminal: `bash example-news.sh https://example.com/news`.
+
+### When a script fails
+
+`read` throws a `ScriptError`, as a typed throw:
+
+- `failed(exitCode:message:)` when the script ends with an exit code other than 0. The message is what it wrote to standard error, or nil when it wrote nothing. For a page that is gone, both scripts above give 22 and `curl: (22) The requested URL returned error: 404`.
+- `wrongFormat` when it printed something, but no item. A script that prints nothing gives a feed without items.
+- `timedOut` when it took more than 60 seconds. `ScriptReader(timeout: 10)` gives it 10.
+- `tooLarge` when it printed more than 10 MB.
+- `cancelled` when the task was cancelled.
+
+A script that takes too long, prints too much or is cancelled is stopped with the programs it started. They have 2 seconds to clean up.
 
 ## What you get
 
-| | RSS | Atom |
-| --- | --- | --- |
-| **`Feed`** | | |
-| `title` | `title` | `title` |
-| `website` | `link` | `link`, the one to the web page |
-| `items` | each `item` | each `entry` |
-| **`FeedItem`** | | |
-| `id` | `guid` | `id` |
-| `title` | `title` | `title` |
-| `link` | `link`, or else a `guid` that is a permalink | `link`, the one to the web page |
-| `author` | `dc:creator`, or else `author` | `author` of the entry, or else of its `source` or of the feed |
-| `publishedAt` | `pubDate`, or else `dc:date` | `published` |
-| `updatedAt` | `atom:updated` | `updated` |
-| `summary` | `description` | `summary` |
-| `content` | `content:encoded` | `content` |
+| | RSS | Atom | Script |
+| --- | --- | --- | --- |
+| **`Feed`** | | | |
+| `title` | `title` | `title` | — |
+| `website` | `link` | `link`, the one to the web page | the address you give |
+| `items` | each `item` | each `entry` | each line |
+| **`FeedItem`** | | | |
+| `id` | `guid` | `id` | `id` |
+| `title` | `title` | `title` | `title` |
+| `link` | `link`, or else a `guid` that is a permalink | `link`, the one to the web page | `link` |
+| `author` | `dc:creator`, or else `author` | `author` of the entry, or else of its `source` or of the feed | `author` |
+| `publishedAt` | `pubDate`, or else `dc:date` | `published` | `publishedAt` |
+| `updatedAt` | `atom:updated` | `updated` | `updatedAt` |
+| `summary` | `description` | `summary` | `summary` |
+| `content` | `content:encoded` | `content` | `content` |
 
 - **What a feed leaves out is nil.** Mastodon and Bluesky send items without a title, for example, and GitHub's releases have only `updatedAt`. A date that can't be read is nil too.
 - **`id` is always there**, and no two items of a feed have the same one: when two do, only the first stays. For an item without its own, the reader makes one from the link, the date and the title. An item with no ID, link or title is left out.
-- **`title` and `author`** are text on one line. A title has no HTML formatting left, and an author is as the feed has it. Either can still have a `<` in it, so escape both before you put them in HTML.
+- **`title` and `author`** are text on one line. No HTML formatting is left in a title, or in an author from a script. An author from a feed is as the feed has it. Any of them can still have a `<` in it, so escape them before you put them in HTML.
 - **`link` and `website`** are absolute, and always `http` or `https`.
-- **`summary` and `content`** are HTML, as the feed sent it. Nothing in it was removed or made safe, so clean it before you show it in a web view. Relative links in it stay relative.
+- **`summary` and `content`** are HTML, as the feed sent it or the script printed it. Nothing in it was removed or made safe, so clean it before you show it in a web view. Relative links in it stay relative.
 
 The readers don't read RSS 1.0 (`rdf:RDF`) or JSON Feed. They skip pictures, categories and the sound files of podcasts.
 
-## Use both readers
+## Use more than one reader
 
-Each reader has its own `Feed`, `FeedItem` and `FeedError`, with the same properties. In a file that imports both, write the module first, as in `RSSFeed.FeedItem`. To treat the two formats alike, turn the items of both into a type of your own:
+Each reader has its own `Feed` and `FeedItem`, with the same properties. In a file that imports more than one, write the module first, as in `RSSFeed.FeedItem`. To treat their items alike, turn them into a type of your own:
 
 ```swift
 import AtomFeed
@@ -113,10 +198,12 @@ func articles(in data: Data, from address: URL) throws -> [Article] {
 }
 ```
 
+The items of a script become an `Article` in the same way.
+
 ## Tests
 
 ```sh
 swift test
 ```
 
-This runs the tests of both readers. If they don't compile because `TestingMacros` isn't found, put `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in front of `swift test`: the Command Line Tools alone can't build them. The tests don't need the network.
+This runs the tests of all the readers. If they don't compile because `TestingMacros` isn't found, put `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in front of `swift test`: the Command Line Tools alone can't build them. The tests don't need the network: their scripts read a made-up website, which the tests serve on your Mac.
