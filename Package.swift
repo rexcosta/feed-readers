@@ -9,9 +9,12 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "RSSFeed", targets: ["RSSFeed"]),
+        .library(name: "AtomFeed", targets: ["AtomFeed"]),
     ],
     targets: [
         .target(name: "RSSFeed", path: "RSSFeed/Sources/RSSFeed"),
+        .target(name: "AtomFeed", path: "AtomFeed/Sources/AtomFeed"),
         .testTarget(name: "RSSFeedTests", dependencies: ["RSSFeed"], path: "RSSFeed/Tests/RSSFeedTests"),
+        .testTarget(name: "AtomFeedTests", dependencies: ["AtomFeed"], path: "AtomFeed/Tests/AtomFeedTests"),
     ]
 )
